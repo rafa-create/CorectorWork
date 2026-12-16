@@ -55,6 +55,12 @@ export const PAGE = `<!doctype html>
   .badge.nonvalide{background:var(--err-bg);color:var(--err);border:1px solid #f0b4b4}
   .badge.valide{background:#e2f4ec;color:#0f766e;border:1px solid #a7ddc8}
   .fixture p{margin:6px 0;font-size:.95rem}
+  dialog#introDialog{border:1px solid var(--line);border-radius:var(--radius);padding:20px;max-width:min(92vw,480px);color:var(--ink);box-shadow:0 12px 40px rgba(23,35,59,.25)}
+  dialog#introDialog::backdrop{background:rgba(23,35,59,.5)}
+  dialog#introDialog h2{margin:0 0 10px;font-size:1.2rem}
+  dialog#introDialog p{margin:0 0 10px}
+  dialog#introDialog .row{margin-top:16px}
+  dialog#introDialog a{color:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
@@ -63,6 +69,19 @@ export const PAGE = `<!doctype html>
     <h1>CorectorWork</h1>
     <p>Photo d'une copie manuscrite → transcription fidèle à valider → correction d'orthographe.</p>
   </header>
+
+  <dialog id="introDialog" aria-labelledby="introTitle">
+    <h2 id="introTitle">Prototype de test — pas un correcteur automatique.</h2>
+    <p>La lecture de l'écriture manuscrite reste imparfaite : sur une copie dense,
+    environ 1 mot sur 3 peut être faux, et certaines erreurs ne sont pas signalées.
+    <strong>Ne notez jamais sans relire et corriger la transcription.</strong></p>
+    <p>Ce qui marche le mieux : textes courts et nets, dictées.</p>
+    <p>Aucune image ni aucun texte n'est conservé.</p>
+    <p>Détail des mesures : <a href="#tests" id="introTestsLink">Rapport de tests</a>.</p>
+    <div class="row">
+      <button id="introCloseBtn">J'ai compris, tester</button>
+    </div>
+  </dialog>
 
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="tabBtnCorriger" aria-selected="true">Corriger une copie</button>
@@ -399,6 +418,22 @@ function showTab(tests) {
 $("tabBtnCorriger").addEventListener("click", () => showTab(false));
 $("tabBtnTests").addEventListener("click", () => showTab(true));
 if (location.hash === "#tests") showTab(true);
+
+// Pop-up de préambule : une fois par visite (sessionStorage, rien côté serveur).
+(function intro() {
+  const dlg = $("introDialog");
+  if (!dlg || typeof dlg.showModal !== "function") return;
+  let seen = false;
+  try { seen = sessionStorage.getItem("cw-intro-seen") === "1"; } catch (e) { /* stockage bloqué : on affiche */ }
+  if (seen) return;
+  const markSeen = () => { try { sessionStorage.setItem("cw-intro-seen", "1"); } catch (e) {} };
+  $("introCloseBtn").addEventListener("click", () => { markSeen(); dlg.close(); });
+  $("introTestsLink").addEventListener("click", (ev) => {
+    ev.preventDefault(); markSeen(); dlg.close(); showTab(true);
+  });
+  dlg.addEventListener("close", markSeen);
+  dlg.showModal();
+})();
 
 </script>
 </body>
