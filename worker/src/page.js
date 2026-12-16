@@ -61,6 +61,11 @@ export const PAGE = `<!doctype html>
   dialog#introDialog p{margin:0 0 10px}
   dialog#introDialog .row{margin-top:16px}
   dialog#introDialog a{color:var(--accent);font-weight:600}
+  .budget-wrap{overflow-x:auto;margin:10px 0}
+  table.budget{border-collapse:collapse;width:100%;min-width:340px;font-size:.93rem}
+  table.budget th,table.budget td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  table.budget th{background:#e8eefb;color:var(--accent)}
+  table.budget td.num{white-space:nowrap;font-weight:600}
 </style>
 </head>
 <body>
@@ -164,6 +169,8 @@ export const PAGE = `<!doctype html>
     <div id="reportCards"></div>
     <h3>Directions testées</h3>
     <div id="reportDirections"></div>
+    <h3>Conclusion</h3>
+    <div id="reportConclusion"></div>
   </section>
 
   <footer>Démo CorectorWork — transcription et correction par Workers AI, aucun stockage côté application.</footer>
@@ -388,7 +395,20 @@ const TEST_REPORT = {
     "Préparation d'image contraste + upscale ×3 (copie dense) : léger mieux (« texte », « Recopie » en alternative) — piste client à confirmer sur vraies photos.",
     "Autres modèles vision (Moondream, Llama 3.2 Vision, Qwen, GLM, DeepSeek payant) : exploration en cours, aucun changement de modèle sans gain mesuré sur la copie de référence.",
     "Contexte enseignant (consigne, mots de la leçon, niveau) : piste prioritaire suivante, effet à mesurer sur la copie de référence."
-  ]
+  ],
+  conclusion: {
+    points: [
+      "<strong>Avant (OCR.space + Tesseract) :</strong> trop faible sur la cursive, et les erreurs d'OCR étaient comptées comme des fautes de l'élève.",
+      "<strong>Workers AI gratuit :</strong> principaux modèles vision testés (Gemma 4 retenu, Mistral Small, Llama Scout ; prompt, bandes, relecture, préparation d'image). Ces modèles sont trop faibles pour lire de façon fiable l'écriture manuscrite des élèves et industrialiser la correction de copies denses. En gratuit, l'essentiel a été testé.",
+      "<strong>Pour vraiment mieux :</strong> acheter un modèle frontière en API (Gemini, GPT ou Claude en vision), à benchmarker d'abord sur la copie de référence avec le même protocole avant tout engagement : plus puissant ne garantit ni la préservation des fautes ni le signalement des incertitudes. Vigilance : données de mineurs chez un prestataire externe."
+    ],
+    budgetIntro: "Budget estimé si l'on passe à un modèle payant (tarifs API relevés le 16/12/2026, à revérifier avant engagement). Hypothèses par copie : 1 photo ≈ 1 500–2 700 tokens image + prompt, sortie transcription + correction ≈ 800 tokens ; seconde lecture éventuelle = ×2. Hébergement Cloudflare négligeable à cette échelle.",
+    budgetRows: [
+      ["Modèle intermédiaire (ex. Gemini Flash, GPT Sol, Claude Sonnet)", "≈ 0,5–1,5 centime", "≈ 1–3 €/mois", "≈ 4–12 €/mois"],
+      ["Modèle frontière haut de gamme (ex. Gemini Carbon, Claude Opus, GPT Astra)", "≈ 2–5 centimes", "≈ 4–10 €/mois", "≈ 16–40 €/mois"]
+    ],
+    budgetNote: "Usage professeur : 200 copies/mois = 1 classe de 25 élèves × 8 copies ; 800 copies/mois = 4 classes. Fourchette globale : environ 1 à 10 €/mois pour une classe, 4 à 40 €/mois pour quatre classes, selon le modèle. Le coût n'est donc pas l'obstacle principal ; la fiabilité mesurée et la protection des données des élèves le sont."
+  }
 };
 function renderReport() {
   $("reportMeta").textContent = "Dernier passage : " + TEST_REPORT.date + " — modèle : " + TEST_REPORT.modele + ". Résultats mesurés via l'API déployée, sans retouche.";
@@ -408,6 +428,14 @@ function renderReport() {
     }, { once: true });
   });
   $("reportDirections").innerHTML = "<ul>" + TEST_REPORT.directions.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul>";
+  const c = TEST_REPORT.conclusion;
+  $("reportConclusion").innerHTML =
+    "<ul>" + c.points.map((p) => "<li>" + p + "</li>").join("") + "</ul>" +
+    "<p>" + esc(c.budgetIntro) + "</p>" +
+    '<div class="budget-wrap"><table class="budget"><thead><tr><th>Modèle payant</th><th>Par copie</th><th>200 copies/mois</th><th>800 copies/mois</th></tr></thead><tbody>' +
+    c.budgetRows.map((r) => "<tr><td>" + esc(r[0]) + '</td><td class="num">' + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + '</td><td class="num">' + esc(r[3]) + "</td></tr>").join("") +
+    "</tbody></table></div>" +
+    "<p>" + esc(c.budgetNote) + "</p>";
 }
 function showTab(tests) {
   $("tabBtnCorriger").setAttribute("aria-selected", String(!tests));
