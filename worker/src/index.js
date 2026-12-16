@@ -18,6 +18,7 @@ import {
   validateCorrectText,
 } from "./lib.js";
 import { PAGE } from "./page.js";
+import { FIXTURE_THUMBS } from "./fixtures-thumbs.js";
 
 const SECURITY_HEADERS = {
   "content-security-policy":
@@ -213,6 +214,25 @@ export default {
       if (request.method !== "GET" && request.method !== "HEAD") return fail(405, "Méthode non autorisée.");
       return new Response(request.method === "HEAD" ? null : PAGE, {
         headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS },
+      });
+    }
+
+    // Miniatures des fixtures du rapport de tests, embarquées en base64
+    // (les originaux ne sont pas encore dans le dépôt GitHub).
+    const fixtureMatch = path.match(/^\/fixtures\/([a-z0-9-]+)\.jpg$/);
+    if (fixtureMatch) {
+      if (request.method !== "GET" && request.method !== "HEAD") return fail(405, "Méthode non autorisée.");
+      const b64 = FIXTURE_THUMBS[fixtureMatch[1]];
+      if (!b64) return fail(404, "Fixture introuvable.");
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new Response(request.method === "HEAD" ? null : bytes, {
+        headers: {
+          "content-type": "image/jpeg",
+          "cache-control": "public, max-age=86400",
+          "x-content-type-options": "nosniff",
+        },
       });
     }
 

@@ -72,5 +72,8 @@ Le connecteur GitHub utilisé par Muse ne pousse que du texte UTF-8 : les
 (un envoi en base64 a produit un fichier texte corrompu, supprimé).
 À ajouter manuellement (glisser-déposer GitHub ou `git push`) dans ce
 dossier avec exactement ces noms : `copie-dense-s-ss.jpg`,
-`vie-trepidante.jpg`, `jeune-eleve-lettres.jpg`. En attendant, leurs
-miniatures dans l'onglet « Rapport de tests » ne s'affichent pas.
+`vie-trepidante.jpg`, `jeune-eleve-lettres.jpg`. En attendant, des
+miniatures compressées (≤ 640 px, < 35 Ko) sont embarquées en base64 dans
+`worker/src/fixtures-thumbs.js` et servies par le Worker sur
+`/fixtures/<nom>.jpg` pour l'onglet « Rapport de tests » ; c'est temporaire,
+à retirer quand les originaux seront dans le dépôt.

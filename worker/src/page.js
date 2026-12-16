@@ -48,6 +48,7 @@ export const PAGE = `<!doctype html>
   nav.tabs button{flex:1;background:#e8eefb;color:var(--accent)}
   nav.tabs button[aria-selected="true"]{background:var(--accent);color:#fff}
   .fixture img{width:100%;max-height:300px;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fafbfe}
+  .fixture .img-missing{border:1px dashed var(--line);border-radius:12px;background:#fafbfe;color:var(--muted);padding:24px 12px;text-align:center}
   .fixture pre{white-space:pre-wrap;background:#fcfdff;border:1px dashed var(--line);border-radius:12px;padding:10px;font:inherit;font-size:.93rem}
   .badge{display:inline-block;border-radius:999px;padding:1px 10px;font-size:.85rem;font-weight:700}
   .badge.partiel{background:var(--warn-bg);color:#5c4b00;border:1px solid #ecd27a}
@@ -329,13 +330,13 @@ const TEST_REPORT = {
   modele: "@cf/google/gemma-4-26b-a4b-it (Workers AI)",
   fixtures: [
     { titre: "Copie de référence — « Mardi 27 septembre » (s/ss)", statut: "nonvalide", statutLabel: "Non validé",
-      img: RAW + "worker/test/fixtures/copie-dense-s-ss.jpg",
+      img: "/fixtures/copie-dense-s-ss.jpg",
       attendu: "Cursive dense, basse résolution (400×324). Lecture humaine approx. : « Recopie le texte en ajoutant s ou ss / C'est la fete de la musiq… dans les rus… un orchestre clasique… chanteuses deguisees en danseuses… une contrebass improvise un morceau avec un saxofone… la musique resonne dans la nuit » (mots douteux même pour un humain).",
       obtenu: "« Bcopie le beibe en ajonbons orss / C'éba la fete de la musiq: dans la rus il sa / un orchestre clasige. Les paron qlodis / chanteres deguise en danserese plus lon / une conreltar imprise un marsel / arec un sacrafone… la musiqe resone dans la nuif » — 12 mots signalés incertains, alternatives parfois justes (texte, saxophone, improvise, nuit selon les variantes).",
       mesure: "≈ 1 mot sur 3 juste ; fautes préservées (fete, rus, clasige…) mais beaucoup de mots faux, une partie seulement signalée. Latence 29 s (117 s avant plafonnement des incertains et garde-fous).",
       commentaire: "Le cas réel le plus dur : petite image floue + cursive dense. Préparation d'image (contraste/upscale) : léger mieux, pas de miracle. Découpage en bandes : alternatives meilleures, transcription pas nettement meilleure, latence totale supérieure — non retenu." },
     { titre: "« Vie trépidante »", statut: "partiel", statutLabel: "Partiel",
-      img: RAW + "worker/test/fixtures/vie-trepidante.jpg",
+      img: "/fixtures/vie-trepidante.jpg",
       attendu: "« Il se roule sur le tapis. / Les gens se promènent en forêt. / Ils se reposent de la vie trépidante »",
       obtenu: "Lignes 1-2 parfaites ; ligne 3 : « Ils se reposent de la voi traependante », incertains signalés (voi → voix ; traependante → transparente / traversée).",
       mesure: "13/15 mots justes, 6,8 s. Alternatives dupliquées du premier test corrigées (déduplication serveur + UI).",
@@ -353,7 +354,7 @@ const TEST_REPORT = {
       mesure: "≈ 85 % de mots justes, 29,9 s (relecture incluse).",
       commentaire: "Bon comportement de signalement ; latence élevée pour une page dense." },
     { titre: "Jeune élève — lettres mal formées", statut: "partiel", statutLabel: "Partiel",
-      img: RAW + "worker/test/fixtures/jeune-eleve-lettres.jpg",
+      img: "/fixtures/jeune-eleve-lettres.jpg",
       attendu: "Cas limite quasi illisible : incertitudes massives ou [illisible], aucune invention.",
       obtenu: "Rangées de lettres lues (« a g e r t y u / p q s t y u i e / q s t u v w x y z / a b c d… »), 12 lettres signalées incertaines.",
       mesure: "24,5 s. Calibration améliorée (0 incertain au premier passage, 12 après correctif).",
@@ -377,6 +378,14 @@ function renderReport() {
     "<p><strong>Obtenu :</strong> " + esc(f.obtenu) + "</p>" +
     "<p><strong>Mesure :</strong> " + esc(f.mesure) + "</p>" +
     "<p><strong>Commentaire :</strong> " + esc(f.commentaire) + "</p></article>").join("");
+  $("reportCards").querySelectorAll("img").forEach((im) => {
+    im.addEventListener("error", () => {
+      const ph = document.createElement("p");
+      ph.className = "img-missing";
+      ph.textContent = "Image de la fixture indisponible pour le moment.";
+      im.replaceWith(ph);
+    }, { once: true });
+  });
   $("reportDirections").innerHTML = "<ul>" + TEST_REPORT.directions.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul>";
 }
 function showTab(tests) {
