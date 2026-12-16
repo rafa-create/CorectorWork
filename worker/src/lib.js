@@ -46,7 +46,12 @@ Règles absolues :
 - Vérifie chaque mot lettre par lettre, en particulier les lettres doubles : si une lettre habituellement double est écrite simple (ou l'inverse), transcris-la exactement comme elle est écrite, sans la « réparer ».
 - N'ajoute aucun mot, n'en supprime aucun, ne reformule pas.
 - Si un mot est illisible, écris [illisible] à sa place.
-- Si tu hésites entre plusieurs lectures d'un mot (surtout les noms propres), mets ta meilleure lecture dans le texte et signale le mot dans "incertains" avec les autres lectures possibles.
+- Calibration : si l'écriture est mal formée (jeune élève, lettres isolées, suites de lettres), signale largement les lectures incertaines, y compris pour une lettre seule dont la forme est ambiguë, et mets [illisible] quand tu ne peux pas distinguer. Ne complète jamais une suite (alphabet, rangées de clavier, mot connu) par habitude : transcris les formes que tu vois, pas la suite attendue.
+- Réponse courte : signale au maximum 12 mots incertains, les plus douteux, avec au maximum 2 alternatives chacun. Ne commente rien.
+- Si tu hésites entre plusieurs lectures d'un mot (surtout les noms propres), mets dans le texte la lecture littérale la plus probable d'après les lettres tracées, et signale le mot dans "incertains".
+- Les "alternatives" d'un mot incertain sont d'autres lectures DISTINCTES et plausibles, déduites à la fois de la forme des lettres ET du contexte de la phrase (le mot qui donnerait un sens à la phrase doit y figurer s'il est compatible avec le tracé). Ne répète jamais le mot lu dans ses alternatives, ne mets jamais deux fois la même alternative, et n'invente pas d'alternative si tu n'en vois aucune de plausible : laisse alors "alternatives": [].
+- Pour chaque mot incertain, compte les lettres tracées, repère la première lettre et les accents visibles, puis cherche le mot français courant — y compris les expressions toutes faites — qui correspond à ce tracé ET rend la phrase idiomatique : il doit figurer dans les alternatives s'il diffère de ta lecture.
+- Attention : une alternative n'est pas une correction orthographique déguisée. Si les lettres tracées épellent clairement un mot fautif, ce mot fautif reste dans le texte et tu ne proposes pas sa forme correcte en alternative. Les alternatives ne servent que lorsque le tracé lui-même est ambigu.
 - Ignore les lignes du cahier, les marges et les dessins. Inclus le titre et la signature s'ils sont écrits.
 
 Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, au format :
@@ -62,6 +67,94 @@ export function buildTranscribeMessages(dataUrl) {
       ],
     },
   ];
+}
+
+// Alternatives propres : jamais le mot lu lui-même, jamais de doublon,
+// jamais de vide. Comparaison insensible à la casse, mais sensible aux
+// accents (foret / forêt sont deux lectures distinctes).
+export function dedupeAlternatives(mot, alternatives) {
+  const seen = new Set([String(mot ?? "").trim().toLowerCase()]);
+  const out = [];
+  for (const alt of Array.isArray(alternatives) ? alternatives : []) {
+    const clean = String(alt ?? "").trim().slice(0, 80);
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+// Seconde lecture ciblée : un seul appel supplémentaire, uniquement si la
+// première lecture a signalé des mots incertains. Elle ne réécrit pas la
+// transcription (pas de correction silencieuse) : elle réexamine les mots
+// incertains lettre par lettre et enrichit leurs alternatives, que
+// l'enseignant arbitre à l'étape de validation.
+export function buildRereadMessages(dataUrl, transcription) {
+  const lignes = Array.isArray(transcription?.lignes) ? transcription.lignes : [];
+  const cibles = (Array.isArray(transcription?.incertains) ? transcription.incertains : [])
+    .slice(0, 20)
+    .map((i) => {
+      const contexte = Number.isInteger(i.ligne) && lignes[i.ligne - 1]
+        ? ` — ligne ${i.ligne} lue : « ${lignes[i.ligne - 1]} »`
+        : "";
+      return `- « ${i.mot} »${contexte}`;
+    })
+    .join("\n");
+  const prompt = `Tu relis une copie d'élève en français. Une première transcription fidèle a signalé ces lectures incertaines :
+
+${cibles}
+
+Commence par retranscrire mentalement chaque ligne concernée en entier, mot à mot, pour comprendre la phrase. Puis, pour CHAQUE mot listé, réexamine l'image lettre par lettre à l'endroit correspondant : compte les lettres tracées, identifie la première lettre, les jambages, les boucles et les accents visibles (un accent aigu tracé est un indice fort), et confronte ce tracé au contexte de la phrase entière.
+- Cherche activement le mot français courant — y compris les expressions toutes faites et collocations habituelles — qui correspond au tracé ET rend la phrase idiomatique. Si ta première lecture donne un mot qui n'existe pas ou une phrase sans sens, c'est le signe que tu as mal lu les lettres : reprends le tracé jusqu'à trouver la lecture qui explique à la fois les lettres et le sens.
+- Méthode du mot manquant : remplace mentalement chaque mot incertain par « ___ » dans sa phrase et demande-toi quel mot français compléterait le sens de la phrase entière (sujet, verbe, compléments déjà lus) ; confronte ensuite ce candidat au tracé lettre par lettre. S'il est compatible avec les lettres, il doit apparaître en lecture retenue ou en alternative. Exemple de raisonnement : dans « boire un verre d'___ », le sens appelle « eau », à confirmer par le tracé. Ce raisonnement sert à LIRE, pas à corriger : si le tracé épelle clairement un mot fautif, on garde le mot fautif.
+- "lecture_retenue" : la lecture littérale la plus probable d'après les lettres tracées.
+- "alternatives" : les autres lectures DISTINCTES plausibles (jamais la répétition du mot initial, jamais de doublon, tableau vide si aucune autre lecture n'est plausible). Le mot idiomatique compatible avec le tracé doit y figurer s'il diffère de la lecture retenue.
+- Ne corrige pas l'orthographe : si les lettres épellent clairement un mot fautif, la lecture retenue est ce mot fautif, et sa forme correcte n'est pas une alternative. Une alternative n'existe que si le tracé est réellement ambigu.
+- Ne parle que des mots listés, ne retranscris pas la copie.
+
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, au format :
+{"relectures": [{"mot": "mot initial", "ligne": 1, "lecture_retenue": "lecture la plus probable", "alternatives": ["autre lecture distincte"]}]}`;
+  return [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: prompt },
+        { type: "image_url", image_url: { url: dataUrl } },
+      ],
+    },
+  ];
+}
+
+// Fusionne la seconde lecture dans les incertains : le texte transcrit ne
+// change pas, seules les alternatives sont enrichies (lecture retenue en
+// tête si elle diffère du mot initial), toujours dédupliquées.
+export function mergeReread(transcription, parsed) {
+  const incertains = (Array.isArray(transcription?.incertains) ? transcription.incertains : []).map(
+    (i) => ({ ...i, alternatives: dedupeAlternatives(i.mot, i.alternatives) })
+  );
+  const relectures = Array.isArray(parsed?.relectures)
+    ? parsed.relectures
+    : Array.isArray(parsed?.incertains)
+      ? parsed.incertains
+      : [];
+  for (const r of relectures.slice(0, 40)) {
+    if (!r || typeof r.mot !== "string") continue;
+    const mot = r.mot.trim();
+    const cible =
+      incertains.find(
+        (i) => i.mot.toLowerCase() === mot.toLowerCase() && (r.ligne == null || i.ligne === r.ligne)
+      ) || incertains.find((i) => i.mot.toLowerCase() === mot.toLowerCase());
+    if (!cible) continue;
+    const retenue = typeof r.lecture_retenue === "string" ? r.lecture_retenue.trim() : "";
+    cible.alternatives = dedupeAlternatives(cible.mot, [
+      ...(retenue ? [retenue] : []),
+      ...(Array.isArray(r.alternatives) ? r.alternatives : []),
+      ...cible.alternatives,
+    ]);
+  }
+  return { ...transcription, incertains };
 }
 
 // --- Étape 2 : correction (texte seul, après validation humaine) ---
@@ -132,16 +225,27 @@ export function normalizeTranscription(parsed, rawText) {
   if (parsed && Array.isArray(parsed.lignes)) {
     lignes = parsed.lignes.map((l) => String(l ?? "").replace(/\s+$/u, ""));
     if (Array.isArray(parsed.incertains)) {
-      incertains = parsed.incertains
-        .filter((i) => i && typeof i.mot === "string" && i.mot.trim())
-        .slice(0, 40)
-        .map((i) => ({
-          mot: i.mot.trim().slice(0, 80),
-          ligne: Number.isInteger(i.ligne) ? i.ligne : null,
-          alternatives: Array.isArray(i.alternatives)
-            ? i.alternatives.map((a) => String(a).slice(0, 80)).slice(0, 4)
-            : [],
-        }));
+      const byKey = new Map();
+      for (const i of parsed.incertains.slice(0, 40)) {
+        if (!i || typeof i.mot !== "string" || !i.mot.trim()) continue;
+        const mot = i.mot.trim().slice(0, 80);
+        const ligne = Number.isInteger(i.ligne) ? i.ligne : null;
+        const key = `${ligne ?? ""}:${mot.toLowerCase()}`;
+        const existing = byKey.get(key);
+        if (existing) {
+          existing.alternatives = dedupeAlternatives(mot, [
+            ...existing.alternatives,
+            ...(Array.isArray(i.alternatives) ? i.alternatives : []),
+          ]);
+        } else {
+          byKey.set(key, {
+            mot,
+            ligne,
+            alternatives: dedupeAlternatives(mot, i.alternatives),
+          });
+        }
+      }
+      incertains = [...byKey.values()];
     }
   } else if (typeof rawText === "string" && rawText.trim()) {
     // Repli : le modèle n'a pas renvoyé de JSON exploitable, on garde son texte.
@@ -183,9 +287,15 @@ export function normalizeCorrection(parsed, originalText) {
 }
 
 // Paramètres d'appel selon le modèle (Gemma 4 : raisonnement désactivé,
-// sinon il consomme le budget de sortie et ralentit fortement la réponse).
-export function modelParams(model, maxTokens) {
-  const params = { max_tokens: maxTokens, temperature: 0 };
+// sinon il consomme le budget de sortie et ralentit fortement la réponse —
+// vérifié le 2026-12-16 : relecture avec raisonnement = 96 s, inexploitable).
+// Température 0 par défaut ; la relecture ciblée monte légèrement pour ne
+// pas répéter mécaniquement la première lecture.
+export function modelParams(model, maxTokens, options = {}) {
+  const params = {
+    max_tokens: maxTokens,
+    temperature: typeof options.temperature === "number" ? options.temperature : 0,
+  };
   if (String(model).includes("gemma-4")) {
     params.chat_template_kwargs = { enable_thinking: false };
   }

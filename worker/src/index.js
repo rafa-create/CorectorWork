@@ -5,10 +5,12 @@ import {
   DEFAULT_MODEL,
   MAX_IMAGE_BYTES,
   buildCorrectMessages,
+  buildRereadMessages,
   buildTranscribeMessages,
   bytesToBase64,
   detectImageType,
   extractModelText,
+  mergeReread,
   modelParams,
   normalizeCorrection,
   normalizeTranscription,
@@ -19,7 +21,7 @@ import { PAGE } from "./page.js";
 
 const SECURITY_HEADERS = {
   "content-security-policy":
-    "default-src 'self'; img-src 'self' blob: data:; style-src 'unsafe-inline'; " +
+    "default-src 'self'; img-src 'self' blob: data: https://raw.githubusercontent.com; style-src 'unsafe-inline'; " +
     "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; " +
     "frame-ancestors 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
@@ -75,13 +77,18 @@ async function rateLimited(env, request, route, delta) {
   return false;
 }
 
-async function runModel(env, model, messages, maxTokens) {
+async function runModel(env, model, messages, maxTokens, options = {}) {
   if (!env.AI || typeof env.AI.run !== "function") {
     throw new Error("Workers AI non configuré sur ce Worker.");
   }
-  const call = env.AI.run(model, { messages, ...modelParams(model, maxTokens) });
+  const call = env.AI.run(model, { messages, ...modelParams(model, maxTokens, options) });
+  const timeoutMs = options.timeoutMs || 90_000;
   const timeout = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error("Délai dépassé côté modèle.")), 110_000)
+    setTimeout(() => {
+      const err = new Error("Délai dépassé côté modèle.");
+      err.code = "MODEL_TIMEOUT";
+      reject(err);
+    }, timeoutMs)
   );
   return Promise.race([call, timeout]);
 }
@@ -111,17 +118,51 @@ async function handleTranscribe(request, env) {
   const started = Date.now();
   let result;
   try {
-    result = await runModel(env, model, buildTranscribeMessages(dataUrl), 2048);
-  } catch {
+    result = await runModel(env, model, buildTranscribeMessages(dataUrl), 1536, {
+      timeoutMs: 90_000,
+    });
+  } catch (err) {
+    if (err?.code === "MODEL_TIMEOUT") {
+      return fail(
+        504,
+        "La lecture a pris trop longtemps (copie dense ou modèle lent). Réessayez, ou envoyez une photo plus cadrée, éventuellement en deux moitiés."
+      );
+    }
     return fail(502, "La transcription a échoué côté modèle. Réessayez dans un instant.");
   }
   const raw = extractModelText(result);
-  const transcription = normalizeTranscription(parseJsonLoose(raw), raw);
+  let transcription = normalizeTranscription(parseJsonLoose(raw), raw);
   if (!transcription.texte.trim()) {
     return fail(502, "Aucun texte n'a pu être lu sur cette image. Essayez une photo plus nette.");
   }
+  // Seconde lecture ciblée, uniquement en présence de mots incertains :
+  // elle enrichit les alternatives sans réécrire la transcription.
+  // Un échec de relecture ne fait pas échouer la transcription.
+  let relecture = false;
+  // Budget temps : si la première lecture a déjà été longue (copie dense),
+  // on rend la transcription sans relecture plutôt que de faire attendre.
+  if (transcription.incertains.length && Date.now() - started < 45_000) {
+    try {
+      const rereadModel = env.REREAD_MODEL || model;
+      const reread = await runModel(
+        env,
+        rereadModel,
+        buildRereadMessages(dataUrl, transcription),
+        768,
+        { temperature: 0.3, timeoutMs: 30_000 }
+      );
+      const parsed = parseJsonLoose(extractModelText(reread));
+      if (parsed) {
+        transcription = mergeReread(transcription, parsed);
+        relecture = true;
+      }
+    } catch {
+      // on garde la première lecture telle quelle
+    }
+  }
   return json({
     ...transcription,
+    relecture,
     modele: model,
     duree_ms: Date.now() - started,
     stockage: "aucun",
@@ -144,8 +185,13 @@ async function handleCorrect(request, env) {
   const started = Date.now();
   let result;
   try {
-    result = await runModel(env, model, buildCorrectMessages(check.text), 3072);
-  } catch {
+    result = await runModel(env, model, buildCorrectMessages(check.text), 3072, {
+      timeoutMs: 60_000,
+    });
+  } catch (err) {
+    if (err?.code === "MODEL_TIMEOUT") {
+      return fail(504, "La correction a pris trop longtemps. Réessayez dans un instant.");
+    }
     return fail(502, "La correction a échoué côté modèle. Réessayez dans un instant.");
   }
   const parsed = parseJsonLoose(extractModelText(result));
@@ -185,7 +231,8 @@ export default {
       if (request.method !== "POST") return fail(405, "Méthode non autorisée.");
       if (isCrossSite(request)) return fail(403, "Requête inter-site refusée.");
       const route = path === "/api/transcribe" ? "transcribe" : "correct";
-      if (await rateLimited(env, request, route, route === "transcribe" ? 2 : 1)) {
+      // Transcription = jusqu'à 2 appels modèle (lecture + relecture ciblée).
+      if (await rateLimited(env, request, route, route === "transcribe" ? 3 : 1)) {
         return fail(429, "Trop de demandes en peu de temps. Patientez une minute puis réessayez.");
       }
       return route === "transcribe" ? handleTranscribe(request, env) : handleCorrect(request, env);

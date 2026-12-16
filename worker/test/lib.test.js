@@ -2,11 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildCorrectMessages,
+  buildRereadMessages,
   buildTranscribeMessages,
   bytesToBase64,
   computeScore,
+  dedupeAlternatives,
   detectImageType,
   extractModelText,
+  mergeReread,
   modelParams,
   normalizeCorrection,
   normalizeTranscription,
@@ -109,9 +112,91 @@ test("normalizeCorrection calcule la note et filtre les catégories", () => {
   assert.equal(c.fautes[1].categorie, "autre");
 });
 
+test("dedupeAlternatives retire le mot lui-même et les doublons (cas capture iPhone)", () => {
+  assert.deepEqual(dedupeAlternatives("traependante", ["traependante", "traependante"]), []);
+  assert.deepEqual(dedupeAlternatives("voi", ["voix", "voie", "VOI", "voix", ""]), ["voix", "voie"]);
+  assert.deepEqual(dedupeAlternatives("foret", ["forêt"]), ["forêt"]); // accent = lecture distincte
+  assert.deepEqual(dedupeAlternatives("mot", null), []);
+});
+
+test("normalizeTranscription déduplique alternatives et incertains répétés", () => {
+  const t = normalizeTranscription(
+    {
+      lignes: ["Ils se reposent de la voi traependante"],
+      incertains: [
+        { mot: "voi", ligne: 1, alternatives: ["voix", "voie"] },
+        { mot: "traependante", ligne: 1, alternatives: ["traependante", "traependante"] },
+        { mot: "voi", ligne: 1, alternatives: ["vie", "voix"] },
+      ],
+    },
+    ""
+  );
+  assert.equal(t.incertains.length, 2);
+  assert.deepEqual(t.incertains[0].alternatives, ["voix", "voie", "vie"]);
+  assert.deepEqual(t.incertains[1].alternatives, []);
+});
+
+test("prompt de transcription : alternatives distinctes, pas de correction déguisée", () => {
+  const [msg] = buildTranscribeMessages("data:image/jpeg;base64,AAAA");
+  assert.match(msg.content[0].text, /Ne répète jamais le mot lu/);
+  assert.match(msg.content[0].text, /correction orthographique déguisée/);
+  assert.match(msg.content[0].text, /contexte de la phrase/);
+  assert.match(msg.content[0].text, /maximum 12 mots incertains/);
+  assert.match(msg.content[0].text, /rangées de clavier/);
+});
+
+test("buildRereadMessages cible les incertains avec leur ligne", () => {
+  const transcription = {
+    lignes: ["Il se roule sur le tapis.", "Ils se reposent de la voi traependante"],
+    incertains: [
+      { mot: "voi", ligne: 2, alternatives: ["voix"] },
+      { mot: "traependante", ligne: 2, alternatives: [] },
+    ],
+  };
+  const [msg] = buildRereadMessages("data:image/jpeg;base64,AAAA", transcription);
+  assert.match(msg.content[0].text, /« voi » — ligne 2/);
+  assert.match(msg.content[0].text, /lettre par lettre/);
+  assert.match(msg.content[0].text, /Ne corrige pas l'orthographe/);
+  assert.match(msg.content[0].text, /mot manquant/);
+  assert.equal(msg.content[1].image_url.url, "data:image/jpeg;base64,AAAA");
+});
+
+test("mergeReread enrichit les alternatives sans réécrire le texte", () => {
+  const transcription = {
+    lignes: ["Ils se reposent de la voi traependante"],
+    texte: "Ils se reposent de la voi traependante",
+    incertains: [
+      { mot: "voi", ligne: 1, alternatives: ["voix", "voie"] },
+      { mot: "traependante", ligne: 1, alternatives: ["traependante"] },
+    ],
+  };
+  const merged = mergeReread(transcription, {
+    relectures: [
+      { mot: "voi", ligne: 1, lecture_retenue: "vie", alternatives: ["voix", "vie"] },
+      { mot: "traependante", ligne: 1, lecture_retenue: "trépidante", alternatives: ["trépidante"] },
+      { mot: "inconnu", ligne: 1, lecture_retenue: "x", alternatives: [] },
+    ],
+  });
+  assert.equal(merged.texte, transcription.texte); // aucune correction silencieuse
+  assert.deepEqual(merged.incertains[0].alternatives, ["vie", "voix", "voie"]);
+  assert.deepEqual(merged.incertains[1].alternatives, ["trépidante"]);
+});
+
+test("mergeReread tolère une réponse inexploitable", () => {
+  const transcription = {
+    lignes: ["a"],
+    texte: "a",
+    incertains: [{ mot: "voi", ligne: 1, alternatives: ["voi", "voix"] }],
+  };
+  assert.deepEqual(mergeReread(transcription, null).incertains[0].alternatives, ["voix"]);
+  assert.deepEqual(mergeReread(transcription, {}).incertains[0].alternatives, ["voix"]);
+});
+
 test("modelParams désactive le raisonnement Gemma 4 seulement", () => {
   assert.deepEqual(modelParams("@cf/google/gemma-4-26b-a4b-it", 100).chat_template_kwargs, {
     enable_thinking: false,
   });
   assert.equal(modelParams("@cf/mistralai/mistral-small-3.1-24b-instruct", 100).chat_template_kwargs, undefined);
+  assert.equal(modelParams("@cf/google/gemma-4-26b-a4b-it", 100).temperature, 0);
+  assert.equal(modelParams("@cf/google/gemma-4-26b-a4b-it", 100, { temperature: 0.3 }).temperature, 0.3);
 });
