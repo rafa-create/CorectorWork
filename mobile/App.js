@@ -14,8 +14,10 @@ import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
 import axios from "axios";
 
-// Remplace cette URL par l'IP publique ou LAN du serveur API.
-const API_URL = "http://129.151.255.80:4000";
+// Legacy : pointe vers l'ancienne API Node (server/). La démo en ligne est
+// https://corectorwork.site-ready.workers.dev (sans stockage, sans élèves).
+// Pour l'ancien suivi d'élèves, mets ici l'URL de ton API auto-hébergée.
+const API_URL = "http://localhost:4000";
 
 export default function App() {
   const [students, setStudents] = useState([]);

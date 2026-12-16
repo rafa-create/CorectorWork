@@ -12,7 +12,8 @@ const OCR_MAX_CONCURRENT = 1;
 const OCR_TIMEOUT_MS = Number(process.env.OCR_TIMEOUT_MS || 90000);
 const OCR_PROVIDER_PRIORITY = String(process.env.OCR_PROVIDER_PRIORITY || "ocrspace_first").toLowerCase();
 const OCR_SPACE_API_URL = String(process.env.OCR_SPACE_API_URL || "https://api.ocr.space/parse/image");
-const OCR_SPACE_API_KEY = String(process.env.OCR_SPACE_API_KEY || "helloworld");
+// Clé via variable d'environnement uniquement (jamais en dur dans le dépôt).
+const OCR_SPACE_API_KEY = String(process.env.OCR_SPACE_API_KEY || "");
 const OCR_SPACE_LANGUAGE = String(process.env.OCR_SPACE_LANGUAGE || "fre");
 const OCR_SPACE_ENGINE = String(process.env.OCR_SPACE_ENGINE || "2");
 const OCR_SPACE_TIMEOUT_MS = Number(process.env.OCR_SPACE_TIMEOUT_MS || 45000);
@@ -255,6 +256,9 @@ async function runOcrWithOcrSpace(imagePath) {
 
 async function runOcr(imagePath) {
   if (OCR_PROVIDER_PRIORITY === "local_first") {
+    return runOcrWithLocalWorker(imagePath);
+  }
+  if (!OCR_SPACE_API_KEY) {
     return runOcrWithLocalWorker(imagePath);
   }
   try {

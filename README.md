@@ -1,82 +1,70 @@
-# Corector Teacher App
+# CorectorWork
 
-Application pour suivre l'evolution des copies d'eleves avec:
-- une app mobile (photo + envoi de copie),
-- une API (OCR + correction orthographique + notation),
-- une app web (tableau de suivi et detail des corrections).
+## Démo en ligne (sans stockage)
 
-## Architecture
+**https://corectorwork.site-ready.workers.dev**
 
-- `server`: API Node.js + SQLite + Tesseract OCR + dictionnaire francais.
-- `mobile`: application Expo React Native pour prendre la copie en photo.
-- `web`: interface React/Vite pour visualiser les corrections.
+Photo d'une copie manuscrite → **transcription fidèle** (avec les fautes, ligne par
+ligne, mots incertains signalés) → **validation humaine** de la transcription →
+**correction d'orthographe** classée par catégorie, avec note indicative /20
+(20 − 0,5 par faute relevée).
 
-## 1) Lancer l'API
+La démo est publique et **ne stocke rien** : pas de compte, pas de base de
+données (aucun D1/R2/KV), les images et les textes sont traités en mémoire le
+temps de la requête puis oubliés. Ils transitent en revanche par Cloudflare
+Workers AI pour être lus et corrigés — ne pas envoyer de copie identifiable si
+on ne veut pas qu'elle passe par ce service.
 
-```bash
-cd server
-npm install
-npm run dev
-```
+### Architecture de la démo (`worker/`)
 
-API disponible par defaut sur `http://localhost:4000`.
+Un seul Cloudflare Worker (`worker/src/index.js`) sert l'interface web
+responsive (mobile-first, sans framework) et l'API JSON même origine :
 
-## 2) Lancer la version web
+- `POST /api/transcribe` (multipart, image JPEG/PNG/WebP ≤ 8 Mo, type vérifié
+  par signature binaire) : transcription fidèle par modèle vision Workers AI.
+  Le prompt interdit toute correction silencieuse ; `[illisible]` et une liste
+  de mots incertains (avec alternatives) sont renvoyés plutôt que des inventions.
+- `POST /api/correct` (JSON, texte ≤ 8000 caractères) : correction par LLM,
+  fautes classées (orthographe lexicale, accord, conjugaison, homophone,
+  ponctuation), explication courte par faute, note calculée côté serveur.
 
-```bash
-cd web
-npm install
-```
+Modèle par défaut : `@cf/google/gemma-4-26b-a4b-it` (raisonnement désactivé),
+choisi après benchmark sur les images d'exemple du dépôt (`manuscrit.jpg`,
+`dictée_fautes.jpg`) contre Mistral Small 3.1 vision et Llama 4 Scout : Gemma 4
+est le plus fidèle sur le manuscrit (fautes préservées, incertitudes signalées)
+et le moins cher. Modèles configurables via `TRANSCRIBE_MODEL` /
+`CORRECT_MODEL` dans `worker/wrangler.jsonc`.
 
-Cree un fichier `.env` dans `web`:
+Sécurité de l'endpoint public : rate limiting par IP (binding Workers),
+limites de taille, refus des requêtes inter-site, en-têtes CSP/sécurité,
+aucun log du contenu des images ou des textes.
 
-```env
-VITE_API_URL=http://localhost:4000
-```
-
-Puis lance:
-
-```bash
-npm run dev
-```
-
-## 3) Lancer la version mobile
-
-```bash
-cd mobile
-npm install
-npm start
-```
-
-Dans `mobile/App.js`, adapte la constante `API_URL` avec l'IP accessible depuis le telephone.
-
-## Flux metier actuel
-
-1. L'enseignante prend en photo la copie depuis l'app mobile.
-2. L'image est envoyee a l'API.
-3. L'API transcrit la copie (OCR), puis fait une correction orthographique.
-4. Une note d'orthographe /20 est calculee.
-5. Sur le web, la prof voit:
-   - la transcription brute,
-   - la version corrigee,
-   - la note attribuee,
-   - l'evolution des notes par eleve.
-
-## Deploiement sur ton serveur Ubuntu
-
-Connexion:
+### Déployer / tester
 
 ```bash
-ssh -i C:\Users\orset\.ssh\ssh-key-2026-02-10.key ubuntu@129.151.255.80
+cd worker
+npm test          # tests des fonctions pures (node --test, sans dépendance)
+npx wrangler dev  # développement local (binding AI distant)
+npx wrangler deploy
 ```
 
-Etapes conseillees (sur le serveur):
+## Legacy : suivi d'élèves auto-hébergé (`server/`, `web/`, `mobile/`)
 
-1. Installer Node.js (version 20+ recommandee).
-2. Copier le projet (`scp` ou `git clone`).
-3. Dans `server`: `npm install && npm run dev`.
-4. Ouvrir le port `4000` dans le firewall, ou mieux:
-   - utiliser `nginx` comme reverse proxy,
-   - executer l'API avec `pm2`,
-   - servir `web/dist` via nginx apres `npm run build` dans `web`.
+L'ancien stack reste dans le dépôt, non déployé par la démo :
 
+- `server` : API Node.js + stockage JSON local + OCR.space (clé via la variable
+  d'environnement `OCR_SPACE_API_KEY`, jamais en dur) avec repli Tesseract
+  local + dictionnaire français.
+- `web` : interface React/Vite de suivi des copies par élève.
+- `mobile` : application Expo de prise de photo.
+
+```bash
+cd server && npm install && OCR_SPACE_API_KEY=... npm run dev   # API sur :4000
+cd web && npm install && npm run dev                            # VITE_API_URL=http://localhost:4000
+cd mobile && npm install && npm start                           # adapter API_URL dans App.js
+```
+
+Limite connue du legacy : l'OCR classique (OCR.space/Tesseract) lit mal le
+manuscrit et ses erreurs de lecture sont comptées comme des fautes de l'élève —
+c'est ce que la démo Workers AI corrige avec la transcription fidèle validée
+par un humain avant notation.

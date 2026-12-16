@@ -1,0 +1,22 @@
+{
+  // Démo publique CorectorWork, sans stockage : aucun D1/R2/KV.
+  "name": "corectorwork",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "vars": {
+    // Choisi après benchmark sur les images d'exemple du dépôt
+    // (Gemma 4 > Mistral Small 3.1 et Llama 4 Scout en fidélité manuscrite).
+    "TRANSCRIBE_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    "CORRECT_MODEL": "@cf/google/gemma-4-26b-a4b-it"
+  },
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "20261216",
+      // 20 unités/minute/IP : transcription = 2, correction = 1.
+      "simple": { "limit": 20, "period": 60 }
+    }
+  ]
+}

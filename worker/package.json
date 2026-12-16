@@ -1,0 +1,1 @@
+{"description":"Démo publique CorectorWork sans stockage (Cloudflare Worker + Workers AI)","name":"corectorwork-worker","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","test":"node --test"},"type":"module","version":"1.0.0"}
