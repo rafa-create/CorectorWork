@@ -72,6 +72,8 @@ export const PAGE = `<!doctype html>
 
   <dialog id="introDialog" aria-labelledby="introTitle">
     <h2 id="introTitle">Prototype de test — pas un correcteur automatique.</h2>
+    <p>Les modèles d'IA utilisés (Workers AI) sont encore trop faibles pour lire
+    de façon fiable l'écriture manuscrite des élèves.</p>
     <p>La lecture de l'écriture manuscrite reste imparfaite : sur une copie dense,
     environ 1 mot sur 3 peut être faux, et certaines erreurs ne sont pas signalées.
     <strong>Ne notez jamais sans relire et corriger la transcription.</strong></p>
