@@ -64,3 +64,13 @@ Comportement attendu : lignes dans l'ordre, fautes préservées
 Comportement attendu : aucune faute corrigée en douce pendant la
 transcription ; la correction n'intervient qu'à l'étape suivante, après
 validation humaine.
+
+## État des fichiers binaires
+
+Le connecteur GitHub utilisé par Muse ne pousse que du texte UTF-8 : les
+3 JPEG de fixtures sont prêts en local mais pas encore dans le dépôt
+(un envoi en base64 a produit un fichier texte corrompu, supprimé).
+À ajouter manuellement (glisser-déposer GitHub ou `git push`) dans ce
+dossier avec exactement ces noms : `copie-dense-s-ss.jpg`,
+`vie-trepidante.jpg`, `jeune-eleve-lettres.jpg`. En attendant, leurs
+miniatures dans l'onglet « Rapport de tests » ne s'affichent pas.
